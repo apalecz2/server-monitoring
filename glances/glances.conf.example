@@ -1,0 +1,15 @@
+[global]
+check_update=false
+
+[outputs]
+# Loopback only; `tailscale serve` is the way in.
+bind_address=127.0.0.1
+# The server's tailnet name, or Glances rejects the request.
+webui_allowed_hosts=localhost,127.0.0.1,<server>.<tailnet>.ts.net
+# Output of: docker run --rm -it -e GLANCES_OPT=--set-password nicolargo/glances:5.0.0.1
+# Login name is "glances".
+password=<hash>
+max_processes_display=50
+
+[fs]
+hide=/etc/.*,/usr/lib/os-release

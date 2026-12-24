@@ -1,0 +1,20 @@
+directory = "/var/log/laurel"
+user = "_laurel"
+
+[auditlog]
+file = "audit.log"
+size = 5000000
+generations = 10
+
+[transform]
+# "string" gives dashboards a readable command line; "array" keeps the exact arguments.
+execve-argv = [ "array", "string" ]
+execve-argv-limit-bytes = 10000
+
+[translate]
+user-db = true
+
+[enrich]
+pid = true
+container = true
+script = true

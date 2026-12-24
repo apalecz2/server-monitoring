@@ -1,0 +1,22 @@
+# Host, container and process metrics are pushed by Alloy, so they have no job here.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: navi
+    static_configs:
+      - targets: ["navi:8000"]
+
+  # Litestream runs inside navi's container on its own port.
+  - job_name: litestream
+    static_configs:
+      - targets: ["navi:9200"]
+
+  - job_name: telegram-service
+    static_configs:
+      - targets: ["telegram-service:8000"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

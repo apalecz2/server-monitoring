@@ -1,0 +1,46 @@
+auth_enabled: false   # only reachable on loopback and this stack's network
+
+server:
+  http_listen_port: 3100
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: 2026-12-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+limits_config:
+  retention_period: 30d
+  retention_stream:   # everything that makes up the audit trail
+    - selector: '{job=~"audit|dpkg|fail2ban"}'
+      priority: 1
+      period: 365d
+    - selector: '{job="journal", ident=~"sshd|sudo|su|docker-events"}'
+      priority: 1
+      period: 365d
+  max_query_length: 0   # allow searching the full year at once
+
+analytics:
+  reporting_enabled: false

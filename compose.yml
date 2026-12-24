@@ -1,0 +1,105 @@
+# Whole-server monitoring. Start navi first: it creates the `navi` network.
+name: server-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: monitoring-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+      - --storage.tsdb.retention.size=10GB
+      - --web.enable-remote-write-receiver   # Alloy pushes here
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    networks: [default, navi]
+    mem_limit: 512m
+
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: monitoring-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/loki.yml
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    ports: ["127.0.0.1:3100:3100"]
+    mem_limit: 512m
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: monitoring-grafana
+    restart: unless-stopped
+    environment:
+      # Only read when the data volume is empty; the existing volume keeps its password.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set it in .env}
+      TELEGRAM_SERVICE_TOKEN: ${TELEGRAM_SERVICE_TOKEN:?set it in .env}
+      GF_SERVER_ROOT_URL: ${GRAFANA_URL:?set it in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/server/overview.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [default, navi]
+    mem_limit: 768m
+
+  # Host networking and PID namespace: otherwise it measures its own container.
+  alloy:
+    image: grafana/alloy:v1.23.0
+    container_name: monitoring-alloy
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy/data
+      - /:/rootfs:ro,rslave
+      - /sys:/sys:ro
+      - /var/run:/var/run:ro                 # Docker and D-Bus sockets
+      - /var/lib/docker:/var/lib/docker:ro
+      - /var/log:/var/log:ro
+      - /etc/machine-id:/etc/machine-id:ro   # needed to read the journal
+    mem_limit: 512m
+
+  glances:
+    image: nicolargo/glances:5.0.0.1
+    container_name: monitoring-glances
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    environment:
+      GLANCES_OPT: -w
+    volumes:
+      - ./glances/glances.conf:/etc/glances/glances.conf:ro
+      - /:/rootfs:ro,rslave   # disk usage
+      - /etc/os-release:/etc/os-release:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    mem_limit: 256m
+
+volumes:
+  # Created by navi before this stack took over Prometheus and Grafana.
+  prometheus-data:
+    external: true
+    name: navi_prometheus-data
+  grafana-data:
+    external: true
+    name: navi_grafana-data
+  loki-data:
+  alloy-data:
+
+networks:
+  navi:
+    external: true

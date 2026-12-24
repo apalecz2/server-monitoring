@@ -1,0 +1,197 @@
+// ---------- metrics ----------
+
+prometheus.remote_write "local" {
+  endpoint {
+    url = "http://127.0.0.1:9090/api/v1/write"
+  }
+}
+
+prometheus.exporter.unix "host" {
+  rootfs_path       = "/rootfs"
+  enable_collectors = ["systemd"]
+
+  filesystem {
+    fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|efivarfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|pstore|rpc_pipefs|securityfs|squashfs|sysfs|tmpfs|tracefs)$"
+    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker)($|/)"
+  }
+
+  netdev {
+    device_exclude = "^(veth|br-).*"
+  }
+
+  netclass {
+    ignored_devices = "^(veth|br-).*"
+  }
+
+  systemd {
+    unit_include = ".+\\.(service|timer)"
+  }
+}
+
+prometheus.exporter.cadvisor "containers" {
+  docker_only                  = true
+  store_container_labels       = false
+  allowlisted_container_labels = ["com.docker.compose.project"]
+  enabled_metrics              = ["cpu", "memory", "network", "diskIO", "oom_event"]
+  housekeeping_interval        = "15s"
+  allow_dynamic_housekeeping   = false
+}
+
+prometheus.exporter.process "all" {
+  track_children      = false
+  track_threads       = false
+  gather_smaps        = false
+  remove_empty_groups = true
+
+  matcher {
+    name    = "{{.Comm}}"
+    cmdline = [".+"]
+  }
+}
+
+prometheus.scrape "local" {
+  targets = array.concat(
+    prometheus.exporter.unix.host.targets,
+    prometheus.exporter.cadvisor.containers.targets,
+    prometheus.exporter.process.all.targets,
+  )
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.local.receiver]
+}
+
+// ---------- logs ----------
+
+loki.write "local" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+
+// Containers
+
+discovery.docker "all" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.all.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  labels     = {job = "docker"}
+  forward_to = [loki.process.containers.receiver]
+}
+
+loki.process "containers" {
+  // Loki refuses lines older than a week, which the first run would send.
+  stage.drop {
+    older_than = "167h"
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+// System journal: services, SSH logins, sudo, cron, kernel, Docker events
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  // One scope exists per login; keeping each would grow the index forever.
+  rule {
+    source_labels = ["unit"]
+    regex         = "session-.+\\.scope"
+    target_label  = "unit"
+    replacement   = "session"
+  }
+
+  // sshd-session, sshd[...] and friends all count as sshd.
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    regex         = "(sshd).*|(.+)"
+    target_label  = "ident"
+    replacement   = "$1$2"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "host" {
+  path          = "/var/log/journal"
+  max_age       = "24h"
+  labels        = {job = "journal"}
+  relabel_rules = loki.relabel.journal.rules
+  forward_to    = [loki.write.local.receiver]
+}
+
+// Audit trail, written as JSON by laurel
+
+local.file_match "audit" {
+  path_targets = [{__path__ = "/var/log/laurel/audit.log", job = "audit"}]
+}
+
+loki.source.file "audit" {
+  targets    = local.file_match.audit.targets
+  forward_to = [loki.process.audit.receiver]
+}
+
+loki.process "audit" {
+  // Use the kernel's event time, so a restart doesn't shift the record.
+  stage.json {
+    expressions = {id = "ID"}
+  }
+
+  stage.regex {
+    source     = "id"
+    expression = "^(?P<ts>\\d+\\.\\d+)"
+  }
+
+  stage.timestamp {
+    source = "ts"
+    format = "Unix"
+  }
+
+  stage.label_drop {
+    values = ["filename"]
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+// Package changes and bans. Old lines are skipped: they'd be stamped with today's date.
+
+local.file_match "system" {
+  path_targets = [
+    {__path__ = "/var/log/dpkg.log", job = "dpkg"},
+    {__path__ = "/var/log/fail2ban.log", job = "fail2ban"},
+  ]
+}
+
+loki.source.file "system" {
+  targets       = local.file_match.system.targets
+  tail_from_end = true
+  forward_to    = [loki.process.system.receiver]
+}
+
+loki.process "system" {
+  stage.label_drop {
+    values = ["filename"]
+  }
+
+  forward_to = [loki.write.local.receiver]
+}

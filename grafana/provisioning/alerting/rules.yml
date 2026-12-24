@@ -1,0 +1,193 @@
+# All rules run every minute and notify Telegram.
+# Each query returns rows only when something is wrong, so "no data" means OK.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: server
+    folder: Server
+    interval: 1m
+    rules:
+      - uid: disk-full
+        title: Disk almost full
+        condition: A
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: navi-prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: "100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes) > 85"
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is {{ printf \"%.0f\" $values.A.Value }}% full"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: memory-low
+        title: Memory low
+        condition: A
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: navi-prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: "100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 10"
+        annotations:
+          summary: "Only {{ printf \"%.0f\" $values.A.Value }}% of memory is available"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: cpu-hot
+        title: CPU hot
+        condition: A
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: navi-prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: "max(node_hwmon_temp_celsius{chip=~\".*coretemp.*\"}) > 85"
+        annotations:
+          summary: "CPU is at {{ printf \"%.0f\" $values.A.Value }} °C"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: container-gone
+        title: Container gone
+        condition: A
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: navi-prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: "group by (name) (container_last_seen{name!=\"\"} offset 15m) unless group by (name) (last_over_time(container_last_seen{name!=\"\"}[90s]))"
+        annotations:
+          summary: "Container {{ $labels.name }} has stopped"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: container-restarting
+        title: Container restarting
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: navi-prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: "changes(container_start_time_seconds{name!=\"\"}[15m]) > 2"
+        annotations:
+          summary: "Container {{ $labels.name }} restarted {{ printf \"%.0f\" $values.A.Value }} times in 15 minutes"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: container-unhealthy
+        title: Container unhealthy or out of memory
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              queryType: instant
+              expr: "sum by (name) (count_over_time({job=\"journal\", ident=\"docker-events\"} |~ `health_status: unhealthy|\"Action\":\"oom\"` | json name=\"Actor.Attributes.name\" [5m])) > 0"
+        annotations:
+          summary: "Container {{ $labels.name }} is unhealthy or ran out of memory"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: ssh-external
+        title: SSH login from outside
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              queryType: instant
+              expr: "sum by (user, ip) (count_over_time({job=\"journal\", ident=\"sshd\"} |= `Accepted ` | regexp `for (?P<user>\\S+) from (?P<ip>\\S+) port` | ip !~ `192\\.168\\.0\\..+|100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\..+|fd7a:115c:a1e0:.+` [5m])) > 0"
+        annotations:
+          summary: "SSH login by {{ $labels.user }} from {{ $labels.ip }}, outside the LAN and tailnet (::1 can mean the Cloudflare tunnel)"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: disk-health
+        title: Disk health warning
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              queryType: instant
+              expr: "sum(count_over_time({job=\"journal\", ident=\"smartd\"} |~ `(?i)failed|failing|failure|unreadable|uncorrectable|error count increased` [15m])) > 0"
+        annotations:
+          summary: "smartd reported a problem with the SSD. Check: journalctl -t smartd"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: metrics-silent
+        title: Metrics stopped
+        condition: A
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: navi-prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: "absent(node_load1)"
+        annotations:
+          summary: "No server metrics for 5 minutes. Check monitoring-alloy"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: logs-silent
+        title: Logs stopped
+        condition: A
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              queryType: instant
+              expr: "absent_over_time({job=\"journal\"}[20m])"
+        annotations:
+          summary: "No system logs for 20 minutes. Check monitoring-alloy and monitoring-loki"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}

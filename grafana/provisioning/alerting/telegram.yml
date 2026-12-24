@@ -1,0 +1,27 @@
+# Rules name this receiver directly, so the notification policy tree is untouched.
+apiVersion: 1
+
+templates:
+  - orgId: 1
+    name: telegram
+    template: |
+      {{ define "telegram" }}{{ range .Alerts.Firing }}⚠️ {{ if .Annotations.summary }}{{ .Annotations.summary }}{{ else }}{{ .Labels.alertname }}{{ end }}
+      {{ end }}{{ end }}
+
+contactPoints:
+  - orgId: 1
+    name: telegram
+    receivers:
+      - uid: telegram
+        type: webhook
+        # The "container gone" rule clears itself after a while even if the
+        # container is still down, so "resolved" messages would mislead.
+        disableResolveMessage: true
+        settings:
+          url: http://telegram-service:8000/messages
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: $TELEGRAM_SERVICE_TOKEN
+          maxAlerts: 10
+          payload:
+            template: '{{ coll.Dict "body" (tmpl.Exec "telegram" .) | data.ToJSON }}'

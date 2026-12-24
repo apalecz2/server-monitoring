@@ -1,0 +1,20 @@
+[Unit]
+Description=Copy Docker events to the journal
+Requires=docker.service
+After=docker.service
+PartOf=docker.service
+
+[Service]
+# exec_* events are left out: health checks would flood the log.
+ExecStart=/usr/bin/docker events --format "{{json .}}" \
+  --filter event=create --filter event=start --filter event=stop --filter event=die \
+  --filter event=kill --filter event=oom --filter event=restart --filter event=destroy \
+  --filter event=pause --filter event=unpause --filter event=rename --filter event=update \
+  --filter event=health_status --filter event=pull --filter event=tag --filter event=delete \
+  --filter event=connect --filter event=disconnect --filter event=remove
+SyslogIdentifier=docker-events
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target docker.service

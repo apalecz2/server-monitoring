@@ -1,0 +1,19 @@
+# Dashboards are files in this repo. Edits made in the Grafana UI are not saved.
+apiVersion: 1
+
+providers:
+  - name: navi
+    orgId: 1
+    folder: Navi
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/navi
+
+  - name: server
+    orgId: 1
+    folder: Server
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/server

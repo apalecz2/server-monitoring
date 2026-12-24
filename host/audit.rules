@@ -1,0 +1,20 @@
+# Installed by host/install.sh. Watches for each user's ~/.ssh are appended there.
+
+# Every command from a login session. The login ID (auid) survives sudo, and
+# daemons and containers have none, so they are left out.
+-a always,exit -F arch=b64 -S execve,execveat -F auid>=1000 -F auid!=unset -k cmd
+-a always,exit -F arch=b32 -S execve,execveat -F auid>=1000 -F auid!=unset -k cmd
+
+# Changes to files that control access or run code, by anyone.
+-w /etc/passwd -p wa -k keyfile
+-w /etc/shadow -p wa -k keyfile
+-w /etc/group -p wa -k keyfile
+-w /etc/sudoers -p wa -k keyfile
+-w /etc/sudoers.d -p wa -k keyfile
+-w /etc/ssh -p wa -k keyfile
+-w /etc/crontab -p wa -k keyfile
+-w /etc/cron.d -p wa -k keyfile
+-w /var/spool/cron -p wa -k keyfile
+-w /etc/systemd/system -p wa -k keyfile
+-w /etc/docker -p wa -k keyfile
+-w /etc/audit -p wa -k keyfile
