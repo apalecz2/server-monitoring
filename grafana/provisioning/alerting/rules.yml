@@ -150,7 +150,7 @@ groups:
               refId: A
               instant: true
               queryType: instant
-              expr: "sum(count_over_time({job=\"journal\", ident=\"smartd\"} |~ `(?i)failed|failing|failure|unreadable|uncorrectable|error count increased` [15m])) > 0"
+              expr: "sum(count_over_time({job=\"journal\", ident=\"smartd\"} |~ `(FAILED|Failed) SMART|Currently unreadable|Offline uncorrectable|[Ee]rror [Cc]ount increased|failed to read SMART|[Uu]nable to open` [15m])) > 0"
         annotations:
           summary: "smartd reported a problem with the SSD. Check: journalctl -t smartd"
         notification_settings: {receiver: telegram, repeat_interval: 12h}
