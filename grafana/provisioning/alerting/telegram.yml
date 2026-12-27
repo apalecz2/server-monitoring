@@ -5,7 +5,7 @@ templates:
   - orgId: 1
     name: telegram
     template: |
-      {{ define "telegram" }}{{ range .Alerts.Firing }}⚠️ {{ if .Annotations.summary }}{{ .Annotations.summary }}{{ else }}{{ .Labels.alertname }}{{ end }}
+      {{ define "telegram" }}{{ range .Alerts.Firing }}⚠️ {{ if eq .Labels.alertname "DatasourceError" }}Could not check "{{ .Labels.rulename }}": the query failed{{ else if .Annotations.summary }}{{ .Annotations.summary }}{{ else }}{{ .Labels.alertname }}{{ end }}
       {{ end }}{{ end }}
 
 contactPoints:

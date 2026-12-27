@@ -511,7 +511,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum(count_over_time({job=\"journal\", ident=\"sshd\"} |~ `Failed |Invalid user` [24h])) or vector(0)",
+          "expr": "sum(count_over_time({job=\"journal\", ident=\"sshd\"} |~ `Failed |Invalid user` != `for invalid user` [24h])) or vector(0)",
           "legendFormat": "",
           "instant": true,
           "range": false,

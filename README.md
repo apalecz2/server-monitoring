@@ -25,13 +25,15 @@ Needs `navi` running first, since it creates the shared `navi` network.
    sudo tailscale serve --bg --https=8446 http://127.0.0.1:3000
    sudo tailscale serve --bg --https=8447 http://127.0.0.1:61208
    ```
-7. `./check.sh`
+7. `./check.sh` (sends a test message to Telegram)
 
 ## Update
 
 Copy the changed files over, then `docker compose up -d`. Compose does not notice edits to
 mounted files, so restart what you changed: `docker compose restart alloy` (or `grafana`,
-`loki`, `prometheus`, `glances`). Re-run `sudo host/install.sh` after editing anything in `host/`.
+`loki`, `prometheus`, `glances`). Re-run `sudo host/install.sh` after editing anything in `host/`,
+and after adding a user or a first `.ssh` folder: until then only the folder's creation is
+recorded, not changes inside it.
 
 Dashboards and alert rules are files under `grafana/`. Edits made in the Grafana UI are not saved.
 
@@ -43,8 +45,11 @@ Dashboards and alert rules are files under `grafana/`. Edits made in the Grafana
 - **Alloy and Glances can use the Docker socket**, which amounts to root. Keep both off the LAN.
 - **A login from `::1` triggers the outside-login alert** on purpose: it can be SSH through the
   Cloudflare tunnel.
-- If the server is completely down, no alert is sent from here. The healthchecks.io ping in
-  aiden's crontab covers that.
+- If the server, Grafana or `telegram-service` is down, no alert is sent from here. The
+  healthchecks.io ping in aiden's crontab covers that, as long as it only runs when both work:
+  ```sh
+  curl -fs 127.0.0.1:3000/api/health >/dev/null && docker exec monitoring-grafana curl -fs http://telegram-service:8000/healthz >/dev/null && <ping command>
+  ```
 
 ## Back up and restore
 

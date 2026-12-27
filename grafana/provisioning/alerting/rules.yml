@@ -1,5 +1,6 @@
 # All rules run every minute and notify Telegram.
 # Each query returns rows only when something is wrong, so "no data" means OK.
+# The value returned must not be 0: Grafana reads 0 as OK.
 apiVersion: 1
 
 groups:
@@ -75,7 +76,9 @@ groups:
             model:
               refId: A
               instant: true
-              expr: "group by (name) (container_last_seen{name!=\"\"} offset 15m) unless group by (name) (last_over_time(container_last_seen{name!=\"\"}[90s]))"
+              # The 1h check skips one-off containers; node_load1 keeps this quiet when Alloy is down.
+              # shortcut: blind to a container's first hour, shorten the 1h if that ever matters.
+              expr: "(group by (name) (container_last_seen{name!=\"\"} offset 15m) and group by (name) (container_last_seen{name!=\"\"} offset 1h) unless group by (name) (last_over_time(container_last_seen{name!=\"\"}[90s]))) and on() last_over_time(node_load1[90s])"
         annotations:
           summary: "Container {{ $labels.name }} has stopped"
         notification_settings: {receiver: telegram, repeat_interval: 12h}
@@ -88,14 +91,15 @@ groups:
         execErrState: Error
         data:
           - refId: A
-            datasourceUid: navi-prometheus
+            datasourceUid: loki
             relativeTimeRange: {from: 600, to: 0}
             model:
               refId: A
               instant: true
-              expr: "changes(container_start_time_seconds{name!=\"\"}[15m]) > 2"
+              queryType: instant
+              expr: "sum by (name) (count_over_time({job=\"journal\", ident=\"docker-events\"} |= `\"Action\":\"die\"` | json name=\"Actor.Attributes.name\" [15m])) > 2"
         annotations:
-          summary: "Container {{ $labels.name }} restarted {{ printf \"%.0f\" $values.A.Value }} times in 15 minutes"
+          summary: "Container {{ $labels.name }} stopped {{ printf \"%.0f\" $values.A.Value }} times in 15 minutes"
         notification_settings: {receiver: telegram, repeat_interval: 12h}
 
       - uid: container-unhealthy
@@ -150,9 +154,28 @@ groups:
               refId: A
               instant: true
               queryType: instant
-              expr: "sum(count_over_time({job=\"journal\", ident=\"smartd\"} |~ `(FAILED|Failed) SMART|Currently unreadable|Offline uncorrectable|[Ee]rror [Cc]ount increased|failed to read SMART|[Uu]nable to open` [15m])) > 0"
+              # smartd repeats a fault every 30m; a shorter window would clear and re-alert each time.
+              expr: "sum(count_over_time({job=\"journal\", ident=\"smartd\"} |~ `(FAILED|Failed) SMART|Currently unreadable|Offline uncorrectable|[Ee]rror [Cc]ount increased|failed to read SMART|[Uu]nable to open` [35m])) > 0"
         annotations:
           summary: "smartd reported a problem with the SSD. Check: journalctl -t smartd"
+        notification_settings: {receiver: telegram, repeat_interval: 12h}
+
+      - uid: service-down
+        title: Service down
+        condition: A
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: navi-prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: "1 - (up or node_systemd_unit_state{name=~\"(auditd|docker-events|smartmontools|fail2ban)\\\\.service\", state=\"active\"}) > 0"
+        annotations:
+          summary: "{{ if $labels.name }}{{ $labels.name }}{{ else }}{{ $labels.job }}{{ end }} is down"
         notification_settings: {receiver: telegram, repeat_interval: 12h}
 
       - uid: metrics-silent

@@ -13,7 +13,7 @@ install -m 640 laurel.toml /etc/laurel/config.toml
 rules=/etc/audit/rules.d/50-monitoring.rules
 install -m 640 audit.rules "$rules"
 for home in /root /home/*; do
-  if [ -d "$home/.ssh" ]; then echo "-w $home/.ssh -p wa -k keyfile" >> "$rules"; fi
+  if [ -d "$home" ]; then echo "-w $home/.ssh -p wa -k keyfile" >> "$rules"; fi
 done
 
 # journald keeps its own copy of every audit record; auditd has them already.
